@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>中世纪神射手 - 完美修正版</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Times New Roman', serif; background: #000; user-select: none; }
+        #game-container { position: relative; width: 100vw; height: 100vh; }
+        
+        /* UI Overlay */
+        #ui-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            display: flex; flex-direction: column; justify-content: space-between;
+        }
+
+        /* Top Bar */
+        .top-bar {
+            display: flex; justify-content: space-between; padding: 20px;
+            color: #f0e6d2; text-shadow: 2px 2px 0px #3e2723;
+            background: linear-gradient(to bottom, rgba(0,0,0,0.8), transparent);
+        }
+        .stat-box { text-align: center; }
+        .stat-label { font-size: 14px; color: #aaa; letter-spacing: 1px; }
+        .stat-value { font-size: 28px; font-weight: bold; color: #ffd700; }
+
+        /* Wind Indicator */
+        #wind-container {
+            position: absolute; top: 100px; left: 30px;
+            width: 120px; height: 120px;
+            background: rgba(0,0,0,0.6); border: 3px solid #8d6e63; border-radius: 50%;
+            display: flex; justify-content: center; align-items: center;
+            box-shadow: 0 0 15px rgba(0,0,0,0.5);
+        }
+        #wind-arrow {
+            width: 90px; height: 8px;
+            background: #00bfff;
+            position: relative; transform-origin: center;
+            box-shadow: 0 0 8px #00bfff;
+        }
+        #wind-arrow::after {
+            content: ''; position: absolute; right: -8px; top: -6px;
+            border-left: 16px solid #00bfff; border-top: 10px solid transparent; border-bottom: 10px solid transparent;
+        }
+        #wind-text {
+            position: absolute; bottom: -40px; width: 100%; text-align: center;
+            color: #00bfff; font-size: 24px;
+            font-weight: bold;
+            text-shadow: 1px 1px 2px black;
+        }
+
+        /* Reticle */
+        #reticle {
+            position: absolute; top: 50%; left: 50%;
+            width: 40px; height: 40px;
+            transform: translate(-50%, -50%);
+            border: 2px solid rgba(255, 255, 255, 0.8);
+            border-radius: 50%;
+            pointer-events: none;
+            transition: opacity 0.2s;
+            opacity: 0.6;
+            box-shadow: 0 0 5px rgba(255,255,255,0.5);
+        }
+        #reticle::after {
+            content: ''; position: absolute; top: 50%; left: 50%;
+            width: 4px; height: 4px; background: red;
+            transform: translate(-50%, -50%); border-radius: 50%;
+        }
+
+        /* Messages */
+        #message-area {
+            position: absolute; top: 20%; left: 50%; transform: translate(-50%, -50%);
+            text-align: center; pointer-events: none; width: 100%;
+        }
+        .msg {
+            font-size: 60px; font-weight: bold; color: #ffd700;
+            text-shadow: 0 0 10px rgba(0,0,0,0.8);
+            animation: fadeUp 3s forwards;
+        }
+        .lucky-msg {
+            font-size: 50px; color: #ff4081; text-transform: uppercase;
+            animation: pulse 0.5s infinite alternate;
+            margin-top: 10px;
+            text-shadow: 0 0 10px white;
+        }
+
+        /* Start/End Screen */
+        #start-screen, #game-over-screen {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(20, 10, 5, 0.95);
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            pointer-events: auto; z-index: 10;
+        }
+        h1 { color: #ffd700; font-size: 50px; margin-bottom: 20px; text-transform: uppercase; border-bottom: 3px solid #8d6e63; }
+        .rules-box {
+            background: rgba(0,0,0,0.5);
+            padding: 30px;
+            border: 2px solid #8d6e63;
+            max-width: 600px;
+            color: #d7ccc8;
+            font-size: 20px;
+            line-height: 1.8;
+            text-align: left;
+        }
+        .highlight { color: #ffd700; font-weight: bold; }
+        button {
+            margin-top: 30px; padding: 15px 40px;
+            font-size: 24px; font-family: 'Times New Roman', serif;
+            color: #3e2723; background: #ffd700; border: 4px solid #8d6e63;
+            cursor: pointer; transition: transform 0.1s;
+        }
+        button:active { transform: scale(0.95); }
+
+        @keyframes fadeUp {
+            0% { opacity: 1; transform: translateY(0) scale(0.8); }
+            20% { opacity: 1; transform: translateY(-20px) scale(1.2); }
+            100% { opacity: 0; transform: translateY(-100px) scale(1); }
+        }
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            100% { transform: scale(1.1); }
+        }
+        
+        .hidden { display: none !important; }
+    </style>
+    <!-- 引入 Three.js -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+<div id="game-container">
+    <div id="ui-layer">
+        <div class="top-bar">
+            <div class="stat-box">
+                <div class="stat-label">关卡 LEVEL</div>
+                <div class="stat-value" id="level-display">1/100</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-label">总分 SCORE</div>
+                <div class="stat-value" id="score-display">0</div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-label">剩余箭矢 ARROWS</div>
+                <div class="stat-value" id="arrows-display">150</div>
+            </div>
+        </div>
+        
+        <div id="wind-container">
+            <div id="wind-arrow"></div>
+            <div id="wind-text">0 m/s</div>
+        </div>
+
+        <div id="message-area"></div>
+        <div id="reticle"></div>
+    </div>
+
+    <!-- Start Screen -->
+    <div id="start-screen">
+        <h1>中世纪神射手</h1>
+        <div class="rules-box">
+            <p><strong>幸运箭机制：</strong><br>
+            <span style="color:silver">● 银色箭矢</span>：<b>x2</b> 幸运箭<br>
+            <span style="color:gold">● 金色箭矢</span>：<b>x10</b> 幸运箭</p>
+            
+            <p><strong>计分规则：</strong><br>
+            ● 靶心红圈：<span class="highlight">100分</span><br>
+            ● 蓝色内环：<span class="highlight">20分</span><br>
+            ● 白色外圈：<span class="highlight">5分</span><br>
+            ● 靶架/边缘：1分</p>
+            
+            <p><strong>连击奖励：</strong><br>
+            连续命中红心将获得高额额外加分！</p>
+        </div>
+        <button onclick="startGame()">开始挑战</button>
+    </div>
+
+    <!-- Game Over Screen -->
+    <div id="game-over-screen" class="hidden">
+        <h1>演武结束</h1>
+        <p id="final-score-text" style="color:white; font-size:30px">最终得分: 0</p>
+        <button onclick="resetGame()">再次挑战</button>
+    </div>
+</div>
+
+<script>
+    const CONFIG = {
+        TOTAL_LEVELS: 100,
+        TOTAL_ARROWS: 150,
+        GRAVITY: 9.8,
+        ARROW_SPEED: 60,
+        ZOOM_FOV: 30,
+        NORMAL_FOV: 75,
+        SENSITIVITY: 0.0008,
+        SWAY_AMOUNT: 0.003,
+        JITTER_THRESHOLD: 15,
+        LUCKY_CHANCE: 0.15,
+        MIN_DIST: 15, 
+        MAX_DIST: 55,
+        VIEW_DURATION: 6000 // 命中后观看时长
+    };
+
+    let state = {
+        level: 1,
+        score: 0,
+        arrowsLeft: CONFIG.TOTAL_ARROWS,
+        isAiming: false,
+        isArrowFlying: false,
+        isImpactView: false,
+        wind: { x: 0, z: 0, speed: 0 },
+        bullseyeCombo: 0,
+        luckyMultiplier: 1,
+        targetBasePos: new THREE.Vector3(0, 2, -30),
+        time: 0,
+        targetFOV: CONFIG.NORMAL_FOV
+    };
+
+    let scene, camera, renderer;
+    let arrowMesh, bowMesh, targetGroup;
+    let arrowVelocity = new THREE.Vector3();
+    let lastMouse = { x: 0, y: 0 };
+    let mouseVelocity = 0;
+    let cameraLook = { yaw: 0, pitch: 0 };
+    let aimTarget = { yaw: 0, pitch: 0 };
+    
+    let impactCameraPos = new THREE.Vector3();
+    let impactCameraLook = new THREE.Vector3();
+    let originalCameraPos = new THREE.Vector3(0, 1.7, 0);
+
+    function init() {
+        const container = document.getElementById('game-container');
+
+        scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x87CEEB);
+        scene.fog = new THREE.Fog(0x87CEEB, 20, 120);
+
+        camera = new THREE.PerspectiveCamera(CONFIG.NORMAL_FOV, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.copy(originalCameraPos);
+
+        renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.shadowMap.enabled = true;
+        container.appendChild(renderer.domElement);
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
+        scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.9);
+        dirLight.position.set(30, 80, 50);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
+
+        createEnvironment();
+        createTarget();
+        createBow();
+
+        window.addEventListener('resize', onWindowResize, false);
+        container.addEventListener('mousedown', onPointerDown);
+        container.addEventListener('mousemove', onPointerMove);
+        container.addEventListener('mouseup', onPointerUp);
+        container.addEventListener('touchstart', (e) => onPointerDown(e.touches[0]));
+        container.addEventListener('touchmove', (e) => onPointerMove(e.touches[0]));
+        container.addEventListener('touchend', onPointerUp);
+
+        animate();
+    }
+
+    function createEnvironment() {
+        const groundGeo = new THREE.PlaneGeometry(200, 200);
+        const groundMat = new THREE.MeshStandardMaterial({ color: 0x336633, roughness: 0.9 });
+        const ground = new THREE.Mesh(groundGeo, groundMat);
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        for(let i=-30; i<=30; i+=15) {
+            if(Math.abs(i) < 5) continue; 
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.4, 4), new THREE.MeshStandardMaterial({color: 0x5d4037}));
+            trunk.position.set(i, 2, -15 - Math.random()*20);
+            scene.add(trunk);
+            const leaves = new THREE.Mesh(new THREE.DodecahedronGeometry(2), new THREE.MeshStandardMaterial({color: 0x228b22}));
+            leaves.position.set(trunk.position.x, 4.5, trunk.position.z);
+            scene.add(leaves);
+        }
+    }
+
+    function createTarget() {
+        targetGroup = new THREE.Group();
+
+        const standMat = new THREE.MeshStandardMaterial({ color: 0x8d6e63 });
+        
+        // 支架结构
+        const leg1 = new THREE.Mesh(new THREE.BoxGeometry(0.15, 2.5, 0.15), standMat);
+        leg1.position.set(-0.6, 1, -0.2); 
+        leg1.rotation.z = 0.2;
+        
+        const leg2 = new THREE.Mesh(new THREE.BoxGeometry(0.15, 2.5, 0.15), standMat);
+        leg2.position.set(0.6, 1, -0.2); 
+        leg2.rotation.z = -0.2;
+        
+        const leg3 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.8, 0.1), standMat);
+        leg3.position.set(0, 1.2, -1.0); 
+        leg3.rotation.x = 0.4;
+        
+        targetGroup.add(leg1, leg2, leg3);
+
+        // 靶面纹理
+        const canvas = document.createElement('canvas');
+        canvas.width = 512; canvas.height = 512;
+        const ctx = canvas.getContext('2d');
+        const cx = 256, cy = 256;
+        
+        const drawRing = (r, color, border) => {
+            ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2); ctx.fillStyle = color; ctx.fill();
+            if(border) { ctx.strokeStyle = '#333'; ctx.lineWidth = 4; ctx.stroke(); }
+        };
+        
+        drawRing(250, '#d7ccc8', false); 
+        drawRing(220, 'white', true);    
+        drawRing(140, '#1976d2', true);  
+        drawRing(60, '#ffd700', true);   
+        
+        const texture = new THREE.CanvasTexture(canvas);
+        const targetGeo = new THREE.CylinderGeometry(1.5, 1.5, 0.1, 64);
+        targetGeo.rotateX(Math.PI / 2); 
+        const targetMat = new THREE.MeshStandardMaterial({ map: texture });
+        const targetMesh = new THREE.Mesh(targetGeo, targetMat);
+        
+        targetMesh.position.set(0, 1.8, 0); 
+        targetMesh.name = "TargetFace";
+        
+        // 隐形碰撞体：比视觉靶子稍大，确保边缘判定
+        const colliderGeo = new THREE.CylinderGeometry(1.55, 1.55, 0.2, 16);
+        colliderGeo.rotateX(Math.PI / 2);
+        const colliderMat = new THREE.MeshBasicMaterial({ visible: false }); // 不可见
+        const collider = new THREE.Mesh(colliderGeo, colliderMat);
+        collider.position.set(0, 1.8, 0);
+        collider.name = "TargetCollider";
+
+        targetGroup.add(targetMesh);
+        targetGroup.add(collider); 
+
+        scene.add(targetGroup);
+    }
+
+    function createBow() {
+        bowMesh = new THREE.Group();
+        
+        const bowCurve = new THREE.TorusGeometry(0.7, 0.04, 8, 20, Math.PI);
+        const bowMat = new THREE.MeshStandardMaterial({ color: 0x3e2723 });
+        const bowBody = new THREE.Mesh(bowCurve, bowMat);
+        bowBody.rotation.z = -Math.PI / 2;
+        bowMesh.add(bowBody);
+        
+        const stringGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0.7, 0), new THREE.Vector3(0, -0.7, 0)]);
+        const stringLine = new THREE.Line(stringGeo, new THREE.LineBasicMaterial({ color: 0xffffff }));
+        bowMesh.add(stringLine);
+
+        arrowMesh = new THREE.Group();
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 1.6), new THREE.MeshStandardMaterial({color: 0xdeb887}));
+        shaft.rotation.x = -Math.PI / 2;
+        shaft.position.z = 0;
+        
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.15), new THREE.MeshStandardMaterial({color: 0x7f8c8d}));
+        tip.rotation.x = Math.PI / 2;
+        tip.position.z = -0.8;
+        
+        const fletching = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.12, 0.25), new THREE.MeshStandardMaterial({color: 0xff0000}));
+        fletching.position.z = 0.65;
+
+        arrowMesh.add(shaft, tip, fletching);
+        
+        scene.add(bowMesh);
+        scene.add(arrowMesh);
+        
+        updateBowPosition();
+    }
+
+    function updateArrowSkin() {
+        if (!arrowMesh) return;
+        
+        const shaft = arrowMesh.children[0];
+        const tip = arrowMesh.children[1];
+        const fletch = arrowMesh.children[2];
+
+        // 重置
+        shaft.scale.set(1,1,1);
+        tip.scale.set(1,1,1);
+        shaft.material.emissive.set(0x000000);
+        fletch.material.emissive.set(0x000000);
+
+        if (state.luckyMultiplier === 10) {
+            // x10 金色传说
+            shaft.material.color.set(0xFFD700); 
+            shaft.material.emissive.set(0x443300);
+            shaft.scale.set(1.5, 1, 1.5);
+            tip.material.color.set(0xFFD700);
+            fletch.material.color.set(0x8A2BE2); // 紫色羽毛
+            fletch.material.emissive.set(0x440044);
+        } else if (state.luckyMultiplier === 2) {
+            // x2 银色稀有
+            shaft.material.color.set(0xC0C0C0); // 银色
+            shaft.material.emissive.set(0x111111);
+            shaft.scale.set(1.2, 1, 1.2);
+            tip.material.color.set(0x7f8c8d);
+            fletch.material.color.set(0x00FFFF); // 青色羽毛
+            fletch.material.emissive.set(0x002222);
+        } else {
+            // 普通
+            shaft.material.color.set(0xdeb887); // 木色
+            tip.material.color.set(0x7f8c8d);
+            fletch.material.color.set(0xff0000); // 红色
+        }
+    }
+
+    function updateBowPosition() {
+        if (!state.isArrowFlying && !state.isImpactView) {
+            const vector = new THREE.Vector3(0.3, -0.3, -1);
+            vector.applyQuaternion(camera.quaternion);
+            vector.add(camera.position);
+            
+            bowMesh.position.copy(vector);
+            bowMesh.quaternion.copy(camera.quaternion);
+
+            const arrowOffset = state.isAiming ? 0.35 : 0;
+            const arrowVec = new THREE.Vector3(0.3, -0.3, -1 + arrowOffset);
+            arrowVec.applyQuaternion(camera.quaternion);
+            arrowVec.add(camera.position);
+            
+            arrowMesh.position.copy(arrowVec);
+            arrowMesh.quaternion.copy(camera.quaternion);
+        }
+    }
+
+    function startGame() {
+        document.getElementById('start-screen').classList.add('hidden');
+        resetLevel();
+    }
+    
+    function resetGame() {
+        state.level = 1;
+        state.score = 0;
+        state.arrowsLeft = CONFIG.TOTAL_ARROWS;
+        state.bullseyeCombo = 0;
+        document.getElementById('game-over-screen').classList.add('hidden');
+        resetLevel();
+        updateUI();
+    }
+
+    function resetLevel() {
+        if (state.arrowsLeft <= 0 || state.level > CONFIG.TOTAL_LEVELS) {
+            gameOver();
+            return;
+        }
+
+        state.isArrowFlying = false;
+        state.isAiming = false;
+        state.isImpactView = false;
+        
+        camera.position.copy(originalCameraPos);
+        camera.fov = CONFIG.NORMAL_FOV;
+        camera.updateProjectionMatrix();
+        
+        const windAngle = Math.random() * Math.PI * 2;
+        const maxWind = 1 + (state.level * 0.2); 
+        const windSpeed = Math.random() * maxWind;
+        
+        state.wind.x = Math.cos(windAngle) * windSpeed;
+        state.wind.z = Math.sin(windAngle) * windSpeed;
+        state.wind.speed = windSpeed;
+
+        // 幸运箭逻辑
+        const rand = Math.random();
+        if (rand < 0.03) state.luckyMultiplier = 10;
+        else if (rand < CONFIG.LUCKY_CHANCE) state.luckyMultiplier = 2;
+        else state.luckyMultiplier = 1;
+
+        if(state.luckyMultiplier === 10) {
+            showMessage("x10 幸运箭!", "lucky-msg");
+        } else if (state.luckyMultiplier === 2) {
+            showMessage("x2 幸运箭!", "lucky-msg");
+        }
+        
+        updateArrowSkin();
+
+        let baseDist = CONFIG.MIN_DIST + (state.level * 0.35); 
+        let variance = (Math.random() * 8) - 4;
+        let finalDist = baseDist + variance;
+        finalDist = Math.max(CONFIG.MIN_DIST, Math.min(finalDist, CONFIG.MAX_DIST));
+
+        state.targetBasePos.set(0, 2, -finalDist);
+        targetGroup.position.copy(state.targetBasePos);
+        targetGroup.rotation.set(0,0,0);
+
+        aimTarget.yaw = 0;
+        aimTarget.pitch = 0;
+        cameraLook.yaw = 0;
+        cameraLook.pitch = 0;
+
+        updateUI();
+        document.getElementById('reticle').style.opacity = '0.3';
+    }
+
+    function updateTargetMovement(dt) {
+        if(state.isImpactView) return; 
+
+        state.time += dt;
+        const l = state.level;
+        const base = state.targetBasePos;
+        
+        if (l < 5) {
+            targetGroup.position.copy(base);
+        } else if (l < 20) {
+            const speed = 0.5 + l * 0.05; 
+            targetGroup.position.x = Math.sin(state.time * speed) * 4;
+            targetGroup.position.z = base.z;
+        } else if (l < 50) {
+            const speed = 0.8 + l * 0.03;
+            targetGroup.position.x = Math.cos(state.time * speed) * 3;
+            targetGroup.position.y = base.y + Math.sin(state.time * speed) * 1.5;
+        } else {
+            const speed = 1.0 + l * 0.02;
+            targetGroup.position.x = Math.sin(state.time * speed) * 5;
+            targetGroup.position.y = base.y + Math.cos(state.time * speed * 1.2) * 2;
+            targetGroup.position.z = base.z + Math.sin(state.time * 0.5) * 4;
+        }
+    }
+
+    function onPointerDown(e) {
+        if(state.isArrowFlying || state.isImpactView) return;
+        state.isAiming = true;
+        lastMouse.x = e.clientX || e.pageX;
+        lastMouse.y = e.clientY || e.pageY;
+        
+        animateFOV(CONFIG.ZOOM_FOV);
+        document.getElementById('reticle').style.opacity = '1';
+    }
+
+    function onPointerMove(e) {
+        if (!state.isAiming) return;
+        const clientX = e.clientX || e.pageX;
+        const clientY = e.clientY || e.pageY;
+        const deltaX = clientX - lastMouse.x;
+        const deltaY = clientY - lastMouse.y;
+        mouseVelocity = Math.sqrt(deltaX*deltaX + deltaY*deltaY);
+        aimTarget.yaw -= deltaX * CONFIG.SENSITIVITY;
+        aimTarget.pitch -= deltaY * CONFIG.SENSITIVITY; 
+        aimTarget.yaw = Math.max(-1.0, Math.min(1.0, aimTarget.yaw));
+        aimTarget.pitch = Math.max(-0.8, Math.min(0.8, aimTarget.pitch));
+        lastMouse.x = clientX;
+        lastMouse.y = clientY;
+    }
+
+    function onPointerUp() {
+        if (!state.isAiming) return;
+        state.isAiming = false;
+        shootArrow();
+        animateFOV(CONFIG.NORMAL_FOV);
+        document.getElementById('reticle').style.opacity = '0'; 
+    }
+
+    function animateFOV(target) {
+        state.targetFOV = target;
+    }
+
+    function shootArrow() {
+        state.arrowsLeft--;
+        state.isArrowFlying = true;
+        arrowVelocity.set(0, 0, -1);
+        arrowVelocity.applyQuaternion(camera.quaternion);
+        arrowVelocity.multiplyScalar(CONFIG.ARROW_SPEED);
+        arrowVelocity.y += 2.0; 
+    }
+
+    function updatePhysics(dt) {
+        if (!state.isArrowFlying) return;
+
+        arrowVelocity.y -= CONFIG.GRAVITY * dt;
+        arrowVelocity.x += state.wind.x * dt * 0.5;
+        arrowVelocity.z += state.wind.z * dt * 0.5;
+
+        const moveStep = arrowVelocity.clone().multiplyScalar(dt);
+        const prevPos = arrowMesh.position.clone();
+        arrowMesh.position.add(moveStep);
+        
+        const lookTarget = arrowMesh.position.clone().add(arrowVelocity);
+        arrowMesh.lookAt(lookTarget);
+
+        const raycaster = new THREE.Raycaster(prevPos, moveStep.clone().normalize(), 0, moveStep.length());
+        const intersects = raycaster.intersectObjects(targetGroup.children, true);
+
+        if (intersects.length > 0) {
+            handleCollision(intersects[0]);
+        } else if (arrowMesh.position.y < 0) {
+            handleCollision(null); 
+        } else if (arrowMesh.position.z < -200) {
+            handleCollision(null); 
+        }
+    }
+
+    function handleCollision(hit) {
+        state.isArrowFlying = false;
+
+        if (hit) {
+            // --- 核心修复：把箭“钉”在靶子上 ---
+            // 1. 先把箭移到碰撞点的绝对世界坐标
+            arrowMesh.position.copy(hit.point);
+            
+            // 2. 使用 attach() 方法
+            // 这会自动计算父级变换，将箭矢保留在世界空间的原地，但父级变为 targetGroup
+            // 这样，当 targetGroup 移动时，箭矢也会跟着移动，实现“插在靶上”的效果
+            targetGroup.attach(arrowMesh);
+
+            state.isImpactView = true;
+            
+            // 摄像机特写位置
+            const hitWorldPos = hit.point.clone();
+            impactCameraPos.copy(hitWorldPos);
+            impactCameraPos.z += 3.5; 
+            impactCameraPos.y += 0.5;
+            impactCameraPos.x += 1.0; 
+            impactCameraLook.copy(hitWorldPos);
+
+            // 计分
+            const targetMesh = targetGroup.getObjectByName("TargetFace");
+            
+            if(targetMesh) {
+                // 转换为局部坐标计算精准环数
+                const localPoint = targetMesh.worldToLocal(hit.point.clone());
+                const dist = Math.sqrt(localPoint.x * localPoint.x + localPoint.y * localPoint.y);
+                calculateScore(dist);
+            } else {
+                calculateScore(999);
+            }
+            
+        } else {
+            // 脱靶
+            showMessage("脱靶!", "msg");
+            state.bullseyeCombo = 0;
+            finishShot(1000); 
+        }
+    }
+
+    function calculateScore(dist) {
+        let points = 0;
+        let msg = "";
+        let color = "";
+
+        if (dist < 0.35) {
+            points = 100;
+            msg = "正中红心!";
+            state.bullseyeCombo++;
+            color = "#ffd700";
+        } else if (dist < 0.8) {
+            points = 20;
+            msg = "优秀!";
+            state.bullseyeCombo = 0;
+            color = "#00bfff";
+        } else if (dist < 1.55) { 
+            points = 5;
+            msg = "命中!";
+            state.bullseyeCombo = 0;
+            color = "white";
+        } else {
+            points = 1;
+            msg = "边缘命中";
+            state.bullseyeCombo = 0;
+            color = "#aaa";
+        }
+
+        let comboBonus = 0;
+        if (points === 100 && state.bullseyeCombo > 1) {
+            comboBonus = 50 * (state.bullseyeCombo - 1);
+            msg += ` 连击+${comboBonus}`;
+        }
+
+        let finalScore = (points + comboBonus) * state.luckyMultiplier;
+        
+        if (state.luckyMultiplier > 1 && points > 1) {
+             msg += ` (x${state.luckyMultiplier})`;
+        }
+
+        state.score += finalScore;
+        
+        const area = document.getElementById('message-area');
+        area.innerHTML = '';
+        const el = document.createElement('div');
+        el.className = "msg";
+        el.innerText = `+${finalScore} ${msg}`;
+        el.style.color = color;
+        area.appendChild(el);
+        
+        finishShot(CONFIG.VIEW_DURATION);
+    }
+
+    function finishShot(delay) {
+        updateUI();
+        setTimeout(() => {
+            // 将箭矢放回场景根节点，准备重置到弓上
+            scene.add(arrowMesh);
+            arrowMesh.scale.set(1,1,1); 
+            state.level++;
+            resetLevel();
+        }, delay);
+    }
+
+    function showMessage(text, className) {
+        const area = document.getElementById('message-area');
+        area.innerHTML = '';
+        const el = document.createElement('div');
+        el.className = className;
+        el.innerText = text;
+        area.appendChild(el);
+    }
+
+    function updateUI() {
+        document.getElementById('level-display').innerText = `${state.level}/${CONFIG.TOTAL_LEVELS}`;
+        document.getElementById('score-display').innerText = state.score;
+        document.getElementById('arrows-display').innerText = state.arrowsLeft;
+        
+        const arrowEl = document.getElementById('wind-arrow');
+        const angle = Math.atan2(state.wind.z, state.wind.x);
+        arrowEl.style.transform = `rotate(${angle}rad)`;
+        document.getElementById('wind-text').innerText = `${state.wind.speed.toFixed(1)} m/s`;
+    }
+
+    function gameOver() {
+        document.getElementById('game-over-screen').classList.remove('hidden');
+        document.getElementById('final-score-text').innerText = `最终得分: ${state.score}`;
+    }
+
+    function animate() {
+        requestAnimationFrame(animate);
+
+        const dt = 0.016;
+
+        if (state.isImpactView) {
+            camera.position.lerp(impactCameraPos, 0.05); // 缓慢移动
+            
+            const currentLook = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).add(camera.position);
+            const targetLook = impactCameraLook.clone();
+            const blendedLook = currentLook.lerp(targetLook, 0.1);
+            camera.lookAt(blendedLook);
+            
+            camera.fov += (45 - camera.fov) * 0.1; 
+            camera.updateProjectionMatrix();
+        } else {
+            if (state.targetFOV !== undefined) {
+                camera.fov += (state.targetFOV - camera.fov) * 0.1;
+                camera.updateProjectionMatrix();
+            }
+
+            cameraLook.yaw += (aimTarget.yaw - cameraLook.yaw) * 0.1;
+            cameraLook.pitch += (aimTarget.pitch - cameraLook.pitch) * 0.1;
+
+            let jitterX = 0, jitterY = 0;
+            if (state.isAiming) {
+                const sway = Math.sin(Date.now() / 500) * CONFIG.SWAY_AMOUNT;
+                jitterY += sway;
+                if (mouseVelocity > CONFIG.JITTER_THRESHOLD) {
+                    jitterX = (Math.random() - 0.5) * 0.02;
+                    jitterY += (Math.random() - 0.5) * 0.02;
+                }
+                mouseVelocity *= 0.8;
+            }
+
+            camera.rotation.set(0, 0, 0);
+            camera.rotateY(cameraLook.yaw + jitterX);
+            camera.rotateX(cameraLook.pitch + jitterY);
+            
+            updateBowPosition();
+        }
+
+        updateTargetMovement(dt);
+        updatePhysics(dt);
+
+        renderer.render(scene, camera);
+    }
+
+    function onWindowResize() {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    init();
+
+</script>
+</body>
+</html>
